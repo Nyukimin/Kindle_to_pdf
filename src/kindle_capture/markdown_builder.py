@@ -31,7 +31,6 @@ def write_book_md(
     pages: list[PageRecord],
     is_vertical: bool,
 ) -> Path:
-    dom_count = sum(1 for p in pages if p.source == "dom")
     ocr_count = sum(1 for p in pages if p.source == "ocr")
     empty_count = sum(1 for p in pages if p.source == "empty")
     captured_at = datetime.now(JST).strftime("%Y-%m-%d %H:%M:%S JST")
@@ -41,7 +40,7 @@ def write_book_md(
         f"- ASIN: {asin}\n"
         f"- 取得日時: {captured_at}\n"
         f"- 総ページ数: {len(pages)}\n"
-        f"- 取得方式内訳: DOM {dom_count} / OCR {ocr_count} / 空 {empty_count}\n"
+        f"- 取得方式内訳: OCR {ocr_count} / 空 {empty_count}\n"
         f"- 縦書き: {str(is_vertical).lower()}\n\n"
         "---\n\n"
     )

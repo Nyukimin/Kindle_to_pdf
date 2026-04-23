@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 
-from playwright.sync_api import Frame, Page
+from playwright.sync_api import Page
 
 from kindle_capture.config import Selectors
 
@@ -15,9 +16,8 @@ class DomPage:
     source_frame: str  # selector chain that succeeded
 
 
-_EXTRACT_JS = """
-() => {
-    const root = document.body;
+_EXTRACT_TEXT_JS = """
+(root) => {
     if (!root) return null;
     const clone = root.cloneNode(true);
     clone.querySelectorAll('rt, rp').forEach(el => el.remove());
@@ -27,75 +27,49 @@ _EXTRACT_JS = """
 """
 
 _VERTICAL_JS = """
-() => {
-    const cs = getComputedStyle(document.body);
+(el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
     const wm = cs.writingMode || '';
     return wm.startsWith('vertical');
 }
 """
 
-_CANVAS_JS = """
-() => document.querySelectorAll('canvas').length > 0
-"""
 
+def extract_page(page: Page, selectors: Selectors) -> DomPage:
+    """Best-effort extract of current page text from Cloud Reader (Ionic SPA, no iframes)."""
+    is_fixed_layout = False
+    with contextlib.suppress(Exception):
+        is_fixed_layout = page.locator(selectors.full_page_img).count() > 0
 
-def _enter_reader_frames(page: Page, selectors: Selectors) -> tuple[Frame | None, str]:
-    """Walk into nested iframes (reader_iframe -> content iframe). Returns (frame, used_selector)."""
-    outer_frame: Frame | None = None
-    try:
-        handle = page.query_selector(selectors.reader_iframe)
-        if handle is not None:
-            outer_frame = handle.content_frame()
-    except Exception:
-        outer_frame = None
+    # For fixed-layout (full-page image) books, there is no meaningful text in DOM.
+    if is_fixed_layout:
+        return DomPage(text=None, is_vertical=False, has_canvas=True, source_frame="full_page_img")
 
-    if outer_frame is None:
+    # Try to extract text from content candidates
+    for sel in selectors.text_content_candidates:
         try:
-            for handle in page.query_selector_all("iframe"):
-                cf = handle.content_frame()
-                if cf is not None:
-                    outer_frame = cf
-                    break
-        except Exception:
-            outer_frame = None
+            handle = page.query_selector(sel)
+            if handle is None:
+                continue
 
-    if outer_frame is None:
-        return None, ""
-
-    for sel in selectors.content_iframe_candidates:
-        try:
-            inner_handle = outer_frame.query_selector(sel)
-            if inner_handle is not None:
-                inner = inner_handle.content_frame()
-                if inner is not None:
-                    return inner, f"{selectors.reader_iframe} >> {sel}"
+            is_vertical = bool(page.evaluate(_VERTICAL_JS, handle))
+            raw = page.evaluate(_EXTRACT_TEXT_JS, handle)
+            text = raw if isinstance(raw, str) and raw.strip() else None
+            if text:
+                return DomPage(
+                    text=text, is_vertical=is_vertical, has_canvas=False, source_frame=sel
+                )
         except Exception:
             continue
 
-    return outer_frame, selectors.reader_iframe
-
-
-def extract_page(page: Page, selectors: Selectors) -> DomPage:
-    """Best-effort extract of current page text from Cloud Reader iframes."""
-    frame, used = _enter_reader_frames(page, selectors)
-    if frame is None:
-        return DomPage(text=None, is_vertical=False, has_canvas=False, source_frame="")
-
+    # Fallback: check vertical on body
+    is_vertical = False
     try:
-        has_canvas = bool(frame.evaluate(_CANVAS_JS))
+        body = page.query_selector("body")
+        if body:
+            is_vertical = bool(page.evaluate(_VERTICAL_JS, body))
     except Exception:
-        has_canvas = False
+        pass
 
-    try:
-        is_vertical = bool(frame.evaluate(_VERTICAL_JS))
-    except Exception:
-        is_vertical = False
-
-    text: str | None
-    try:
-        raw = frame.evaluate(_EXTRACT_JS)
-        text = raw if isinstance(raw, str) and raw.strip() else None
-    except Exception:
-        text = None
-
-    return DomPage(text=text, is_vertical=is_vertical, has_canvas=has_canvas, source_frame=used)
+    return DomPage(text=None, is_vertical=is_vertical, has_canvas=is_fixed_layout, source_frame="")

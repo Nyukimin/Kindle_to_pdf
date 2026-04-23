@@ -15,6 +15,9 @@ dist/
 .vscode/
 .idea/
 
+# Secrets
+.env
+
 # Auth & captured data (never commit user content)
 auth/
 data/

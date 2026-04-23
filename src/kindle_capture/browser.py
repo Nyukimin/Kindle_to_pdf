@@ -29,8 +29,9 @@ class BrowserSession:
         )
         self._context = self._browser.new_context(
             storage_state=storage_state,
-            viewport={"width": 1280, "height": 1800},
+            viewport={"width": 700, "height": 900},
             locale="ja-JP",
+            permissions=["clipboard-read", "clipboard-write"],
         )
         return self
 

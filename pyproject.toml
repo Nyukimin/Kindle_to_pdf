@@ -11,7 +11,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+manga-ocr = [
+    "manga-ocr>=0.1.8",
+]
+paddle-ocr = [
+    "paddleocr>=2.7",
+    "paddlepaddle>=2.6",
+]
 ocr = [
+    "manga-ocr>=0.1.8",
     "paddleocr>=2.7",
     "paddlepaddle>=2.6",
 ]
